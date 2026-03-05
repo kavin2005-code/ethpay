@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MerchantPay — Pay in INR via MetaMask</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Share+Tech+Mono&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.ethers.io/lib/ethers-5.7.umd.min.js" type="application/javascript"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg:        #07080d;
+      --surface:   #0e1018;
+      --border:    #1c2030;
+      --cyan:      #00d4ff;
+      --cyan-dim:  rgba(0,212,255,0.12);
+      --amber:     #ffb800;
+      --red:       #ff4757;
+      --green:     #00e676;
+      --inr:       #f59e0b;
+      --inr-dim:   rgba(245,158,11,0.12);
+      --text:      #e8eaf0;
+      --muted:     #5a6070;
+      --font-head: 'Bebas Neue', sans-serif;
+      --font-mono: 'Share Tech Mono', monospace;
+      --font-body: 'DM Sans', sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: var(--bg); color: var(--text);
+      font-family: var(--font-body); font-size: 15px;
+      min-height: 100vh; overflow-x: hidden;
+    }
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none; z-index: 0;
+    }
+    #app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+    nav {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 18px 32px; border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px); background: rgba(7,8,13,0.85);
+      position: sticky; top: 0; z-index: 100;
+    }
+    .nav-logo { font-family: var(--font-head); font-size: 28px; letter-spacing: 2px; color: var(--cyan); }
+    .nav-logo span { color: var(--text); }
+    .nav-logo sub { font-size: 12px; letter-spacing: 1px; color: var(--inr); font-family: var(--font-mono); vertical-align: middle; margin-left: 6px; }
+    .nav-links { display: flex; gap: 6px; }
+    .nav-links button {
+      background: none; border: none; color: var(--muted);
+      font-family: var(--font-body); font-size: 13px; font-weight: 500;
+      cursor: pointer; padding: 7px 14px; border-radius: 6px;
+      transition: all 0.2s; text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .nav-links button:hover { color: var(--text); background: var(--surface); }
+    .nav-links button.active { color: var(--cyan); background: var(--cyan-dim); }
+    .wallet-badge {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 14px;
+      font-family: var(--font-mono); font-size: 12px; color: var(--muted);
+    }
+    .wallet-badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .wallet-badge.connected .dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .wallet-badge.connected { color: var(--text); border-color: rgba(0,230,118,0.25); }
+
+    main { flex: 1; padding: 40px 32px; max-width: 900px; margin: 0 auto; width: 100%; }
+
+    .view { display: none; animation: fadeUp 0.35s ease both; }
+    .view.active { display: block; }
+    @keyframes fadeUp { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+
+    .page-title { font-family: var(--font-head); font-size: 52px; letter-spacing: 2px; line-height: 1; margin-bottom: 6px; }
+    .page-sub { color: var(--muted); font-size: 14px; margin-bottom: 36px; }
+
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 28px 30px; }
+    .card + .card { margin-top: 18px; }
+    .card-title { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: var(--muted); margin-bottom: 20px; }
+
+    /* Rate ticker */
+    .rate-ticker {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: var(--inr-dim); border: 1px solid rgba(245,158,11,0.3);
+      border-radius: 8px; padding: 8px 16px; margin-bottom: 24px;
+      font-family: var(--font-mono); font-size: 12px;
+    }
+    .rate-ticker .rate-label { color: var(--muted); }
+    .rate-ticker .rate-value { color: var(--inr); font-size: 14px; }
+    .rate-ticker .rate-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green); box-shadow: 0 0 5px var(--green);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+    /* Conversion box */
+    .conversion-box {
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 16px 18px; margin-top: 10px;
+    }
+    .conversion-row { display: flex; justify-content: space-between; align-items: center; }
+    .conv-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.8px; }
+    .conv-value { font-family: var(--font-mono); font-size: 15px; color: var(--text); }
+    .conv-value.inr-val { color: var(--inr); }
+    .conv-value.eth-val { color: var(--cyan); }
+    .conv-divider { height: 1px; background: var(--border); margin: 10px 0; }
+    .conv-note { font-size: 11px; color: var(--muted); margin-top: 8px; }
+
+    .field { margin-bottom: 18px; }
+    label { display: block; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 7px; }
+    .input-wrap { position: relative; }
+    .input-prefix {
+      position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+      font-family: var(--font-head); font-size: 18px; color: var(--inr);
+      pointer-events: none; line-height: 1;
+    }
+    input, select {
+      width: 100%; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px 14px; color: var(--text);
+      font-family: var(--font-mono); font-size: 13px; outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .has-prefix input { padding-left: 32px; }
+    input:focus, select:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(0,212,255,0.1); }
+    input::placeholder { color: var(--muted); }
+    select option { background: var(--bg); }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 5px; }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 10px;
+      font-family: var(--font-body); font-weight: 600; font-size: 14px;
+      cursor: pointer; padding: 12px 22px; border-radius: 8px;
+      border: none; transition: all 0.2s; text-transform: uppercase; letter-spacing: 0.6px;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: var(--cyan); color: #07080d; }
+    .btn-primary:hover:not(:disabled) { background: #33ddff; box-shadow: 0 4px 20px rgba(0,212,255,0.35); }
+    .btn-inr { background: var(--inr); color: #07080d; }
+    .btn-inr:hover:not(:disabled) { background: #fbbf24; box-shadow: 0 4px 20px rgba(245,158,11,0.35); }
+    .btn-outline { background: transparent; color: var(--cyan); border: 1px solid var(--cyan); }
+    .btn-outline:hover:not(:disabled) { background: var(--cyan-dim); }
+    .btn-danger { background: transparent; color: var(--red); border: 1px solid rgba(255,71,87,0.4); }
+    .btn-danger:hover:not(:disabled) { background: rgba(255,71,87,0.1); }
+    .btn-sm { padding: 8px 14px; font-size: 12px; }
+
+    .alert {
+      padding: 12px 16px; border-radius: 8px; font-size: 13px;
+      margin-bottom: 16px; display: none; align-items: flex-start; gap: 10px; line-height: 1.5;
+    }
+    .alert.show { display: flex; }
+    .alert-error   { background: rgba(255,71,87,0.1);   border: 1px solid rgba(255,71,87,0.3);   color: #ff6b7a; }
+    .alert-success { background: rgba(0,230,118,0.1);   border: 1px solid rgba(0,230,118,0.3);   color: #33ef8e; }
+    .alert-info    { background: var(--cyan-dim);        border: 1px solid rgba(0,212,255,0.3);   color: var(--cyan); }
+    .alert-warn    { background: rgba(255,184,0,0.1);    border: 1px solid rgba(255,184,0,0.3);   color: var(--amber); }
+
+    .tx-hero { text-align: center; padding: 48px 0 36px; }
+    .spinner-ring {
+      width: 80px; height: 80px; border: 3px solid var(--border);
+      border-top-color: var(--cyan); border-radius: 50%;
+      animation: spin 1s linear infinite; margin: 0 auto 28px;
+    }
+    .spinner-ring.success { border-color: var(--green); border-top-color: transparent; animation: none; }
+    .spinner-ring.error   { border-color: var(--red);   border-top-color: transparent; animation: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .tx-status-label { font-family: var(--font-head); font-size: 38px; letter-spacing: 2px; margin-bottom: 8px; }
+    .tx-hash-display {
+      font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+      word-break: break-all; text-align: center; margin: 16px 0;
+      padding: 12px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border);
+    }
+    .tx-hash-display a { color: var(--cyan); text-decoration: none; }
+    .tx-hash-display a:hover { text-decoration: underline; }
+
+    .steps { display: flex; align-items: center; margin: 28px 0; }
+    .step { flex: 1; text-align: center; }
+    .step-circle {
+      width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--border);
+      background: var(--bg); display: flex; align-items: center; justify-content: center;
+      margin: 0 auto 8px; font-family: var(--font-mono); font-size: 11px;
+      color: var(--muted); transition: all 0.4s;
+    }
+    .step-circle.done   { border-color: var(--green); background: rgba(0,230,118,0.1); color: var(--green); }
+    .step-circle.active { border-color: var(--cyan);  background: var(--cyan-dim);     color: var(--cyan); }
+    .step-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+    .step-connector { flex: 1; height: 1px; background: var(--border); max-width: 60px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    thead th {
+      font-family: var(--font-mono); font-size: 10px; text-transform: uppercase;
+      letter-spacing: 1.5px; color: var(--muted); text-align: left;
+      padding: 10px 14px; border-bottom: 1px solid var(--border);
+    }
+    tbody tr { border-bottom: 1px solid rgba(28,32,48,0.6); transition: background 0.15s; }
+    tbody tr:hover { background: rgba(255,255,255,0.02); }
+    tbody td { padding: 12px 14px; font-size: 13px; vertical-align: middle; }
+    .mono { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+    .mono a { color: var(--cyan); text-decoration: none; }
+    .mono a:hover { text-decoration: underline; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 10px;
+      font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px;
+      padding: 3px 9px; border-radius: 20px;
+    }
+    .badge-pending   { background: rgba(255,184,0,0.12);  color: var(--amber); }
+    .badge-confirmed { background: rgba(0,230,118,0.12);  color: var(--green); }
+    .badge-failed    { background: rgba(255,71,87,0.12);  color: var(--red); }
+    .badge-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+    .stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+    .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }
+    .stat-value { font-family: var(--font-head); font-size: 28px; letter-spacing: 1px; color: var(--cyan); }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin-top: 3px; }
+
+    .section-title { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 2px; color: var(--cyan); margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+
+    .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+    .empty-icon { font-size: 40px; margin-bottom: 14px; opacity: 0.4; }
+    .empty h3 { font-family: var(--font-head); font-size: 24px; letter-spacing: 1px; color: var(--text); margin-bottom: 6px; }
+
+    /* ── QR CODE PANEL ── */
+    .qr-panel {
+      margin-top: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 24px 28px;
+      display: none;
+      animation: fadeUp 0.3s ease both;
+    }
+    .qr-panel.visible { display: block; }
+    .qr-layout {
+      display: flex;
+      gap: 28px;
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+    .qr-box {
+      position: relative;
+      width: 180px;
+      height: 180px;
+      flex-shrink: 0;
+      background: #fff;
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 0 1px rgba(0,212,255,0.2), 0 8px 32px rgba(0,0,0,0.4);
+    }
+    .qr-box canvas, .qr-box img { width: 160px !important; height: 160px !important; display: block; border-radius: 4px; }
+    .qr-corner {
+      position: absolute;
+      width: 14px; height: 14px;
+      border-color: var(--cyan);
+      border-style: solid;
+    }
+    .qr-corner.tl { top: -1px; left: -1px; border-width: 2px 0 0 2px; border-radius: 4px 0 0 0; }
+    .qr-corner.tr { top: -1px; right: -1px; border-width: 2px 2px 0 0; border-radius: 0 4px 0 0; }
+    .qr-corner.bl { bottom: -1px; left: -1px; border-width: 0 0 2px 2px; border-radius: 0 0 0 4px; }
+    .qr-corner.br { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; }
+    .qr-info { flex: 1; min-width: 200px; }
+    .qr-info-title {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      color: var(--cyan);
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .qr-address-full {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text);
+      word-break: break-all;
+      line-height: 1.7;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+    .qr-address-full:hover { border-color: var(--cyan); }
+    .qr-meta { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .qr-meta-row { display: flex; justify-content: space-between; align-items: center; }
+    .qr-meta-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+    .qr-meta-val { font-family: var(--font-mono); font-size: 12px; color: var(--text); }
+    .qr-meta-val.inr { color: var(--inr); }
+    .qr-meta-val.eth { color: var(--cyan); }
+    .qr-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .qr-copied { font-size: 11px; color: var(--green); margin-left: 6px; display: none; }
+    .qr-copied.show { display: inline; }
+    .qr-eip-note {
+      margin-top: 12px;
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--bg);
+      border-left: 2px solid var(--cyan);
+      padding: 8px 12px;
+      border-radius: 0 6px 6px 0;
+      line-height: 1.6;
+    }
+
+    @media (max-width: 640px) {
+      nav { padding: 14px 18px; }
+      main { padding: 24px 18px; }
+      .page-title { font-size: 38px; }
+      .stats-row { grid-template-columns: 1fr 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <nav>
+    <div class="nav-logo">MERCHANT<span>PAY</span><sub>₹ INR</sub></div>
+    <div class="nav-links">
+      <button onclick="showView('pay')"      id="nav-pay"      class="active">Pay</button>
+      <button onclick="showView('history')"  id="nav-history">History</button>
+      <button onclick="showView('settings')" id="nav-settings">Settings</button>
+    </div>
+    <div class="wallet-badge" id="walletBadge">
+      <div class="dot"></div>
+      <span id="walletLabel">Not Connected</span>
+    </div>
+  </nav>
+
+  <main>
+
+    <!-- PAY VIEW -->
+    <div class="view active" id="view-pay">
+      <div class="page-title">PAY IN <span style="color:var(--inr)">₹ INR</span></div>
+      <div class="page-sub">Enter your amount in Indian Rupees — MerchantPay converts to ETH live and sends via MetaMask.</div>
+
+      <div class="rate-ticker" id="rateTicker">
+        <div class="rate-dot"></div>
+        <span class="rate-label">Live Rate:</span>
+        <span class="rate-value" id="liveRateDisplay">Loading...</span>
+        <span class="rate-label" id="rateAge"></span>
+      </div>
+
+      <div id="metaMaskWarning" class="alert alert-warn">
+        ⚠ MetaMask is not detected. Please install the MetaMask browser extension to continue.
+      </div>
+      <div id="payAlert" class="alert"></div>
+
+      <div class="card">
+        <div class="card-title">Payment Details</div>
+
+        <div class="field">
+          <label>Merchant ETH Address</label>
+          <input type="text" id="merchantAddress" placeholder="0x..." oninput="updateQR()" onpaste="setTimeout(updateQR,10)" />
+        </div>
+
+        <div class="field">
+          <label>Amount (₹ INR)</label>
+          <div class="input-wrap has-prefix">
+            <span class="input-prefix">₹</span>
+            <input type="number" id="inrAmount" placeholder="500" min="1" step="1" oninput="onAmountChange()" />
+          </div>
+          <div class="conversion-box">
+            <div class="conversion-row">
+              <span class="conv-label">You Pay (INR)</span>
+              <span class="conv-value inr-val" id="convInr">₹ —</span>
+            </div>
+            <div class="conv-divider"></div>
+            <div class="conversion-row">
+              <span class="conv-label">ETH Equivalent</span>
+              <span class="conv-value eth-val" id="convEth">— ETH</span>
+            </div>
+            <div class="conversion-row" style="margin-top:8px;">
+              <span class="conv-label">Est. Gas Fee</span>
+              <span class="conv-value" style="font-size:12px;color:var(--muted);" id="convGas">~₹ —</span>
+            </div>
+            <div class="conv-note" id="convRate">Rate: loading...</div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Order / Reference ID</label>
+          <input type="text" id="orderRef" placeholder="e.g. ORD-2025-001" />
+        </div>
+
+        <div class="field">
+          <label>Network</label>
+          <select id="networkSelect" onchange="updateQR()">
+            <option value="1">Ethereum Mainnet</option>
+            <option value="11155111" selected>Sepolia Testnet</option>
+            <option value="5">Goerli Testnet</option>
+          </select>
+        </div>
+      </div>
+
+
+      <!-- QR CODE PANEL -->
+      <div class="qr-panel" id="qrPanel">
+        <div class="qr-layout">
+          <div class="qr-box" id="qrBox">
+            <div class="qr-corner tl"></div>
+            <div class="qr-corner tr"></div>
+            <div class="qr-corner bl"></div>
+            <div class="qr-corner br"></div>
+            <div id="qrCanvas"></div>
+          </div>
+          <div class="qr-info">
+            <div class="qr-info-title">📲 Merchant QR Code</div>
+            <div class="qr-address-full" id="qrAddressFull" onclick="copyAddress()" title="Click to copy">
+              —
+            </div>
+            <div class="qr-meta">
+              <div class="qr-meta-row">
+                <span class="qr-meta-label">INR Amount</span>
+                <span class="qr-meta-val inr" id="qrMetaInr">₹ —</span>
+              </div>
+              <div class="qr-meta-row">
+                <span class="qr-meta-label">ETH Equivalent</span>
+                <span class="qr-meta-val eth" id="qrMetaEth">— ETH</span>
+              </div>
+              <div class="qr-meta-row">
+                <span class="qr-meta-label">Network</span>
+                <span class="qr-meta-val" id="qrMetaNetwork">—</span>
+              </div>
+            </div>
+            <div class="qr-actions">
+              <button class="btn btn-sm btn-outline" onclick="copyAddress()">⎘ Copy Address<span class="qr-copied" id="copiedLabel">Copied!</span></button>
+              <button class="btn btn-sm btn-primary" onclick="downloadQR()">↓ Download QR</button>
+            </div>
+            <div class="qr-eip-note">
+              QR encodes an <strong>EIP-681</strong> Ethereum payment URI including the recipient address and ETH amount — scannable by any compatible wallet app.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:16px; display:flex; gap:12px; flex-wrap:wrap;">
+        <button class="btn btn-outline" id="connectBtn" onclick="connectWallet()">🦊 Connect MetaMask</button>
+        <button class="btn btn-inr" id="payBtn" disabled onclick="initiatePayment()">₹ Pay with INR</button>
+      </div>
+    </div>
+
+    <!-- PROCESSING VIEW -->
+    <div class="view" id="view-processing">
+      <div class="tx-hero">
+        <div class="spinner-ring" id="processingSpinner"></div>
+        <div class="tx-status-label" id="processingTitle">BROADCASTING</div>
+        <div style="color:var(--muted);font-size:13px;" id="processingSubtitle">Waiting for MetaMask confirmation...</div>
+      </div>
+      <div class="card">
+        <div style="display:flex; gap:12px; margin-bottom:22px; flex-wrap:wrap;">
+          <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:14px 16px;text-align:center;">
+            <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">INR Amount</div>
+            <div style="font-family:var(--font-head);font-size:26px;color:var(--inr);" id="procInr">₹ —</div>
+          </div>
+          <div style="display:flex;align-items:center;color:var(--muted);font-size:18px;">→</div>
+          <div style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:14px 16px;text-align:center;">
+            <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px;">ETH Sent</div>
+            <div style="font-family:var(--font-head);font-size:26px;color:var(--cyan);" id="procEth">— ETH</div>
+          </div>
+        </div>
+        <div class="steps">
+          <div class="step"><div class="step-circle active" id="step1">1</div><div class="step-label">Signed</div></div>
+          <div class="step-connector"></div>
+          <div class="step"><div class="step-circle" id="step2">2</div><div class="step-label">Broadcast</div></div>
+          <div class="step-connector"></div>
+          <div class="step"><div class="step-circle" id="step3">3</div><div class="step-label">Confirmed</div></div>
+        </div>
+        <div class="tx-hash-display" id="txHashDisplay" style="display:none;">
+          <div style="margin-bottom:6px;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:1px;">Transaction Hash</div>
+          <div id="txHashValue" style="word-break:break-all;"></div>
+          <div style="margin-top:8px;"><a id="etherscanLink" href="#" target="_blank">View on Etherscan ↗</a></div>
+        </div>
+        <div id="processingAlert" class="alert"></div>
+      </div>
+      <div style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="successBtn" style="display:none" onclick="showView('history')">✓ View History</button>
+        <button class="btn btn-outline" id="retryBtn"   style="display:none" onclick="showView('pay')">↩ Try Again</button>
+      </div>
+    </div>
+
+    <!-- HISTORY VIEW -->
+    <div class="view" id="view-history">
+      <div class="page-title">TX <span style="color:var(--cyan)">HISTORY</span></div>
+      <div class="page-sub">All INR payment transactions recorded in this session.</div>
+      <div class="stats-row" id="statsRow"></div>
+      <div class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:10px;">
+          <div class="card-title" style="margin-bottom:0;">Transaction Log</div>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-sm btn-outline" onclick="renderHistory()">↻ Refresh</button>
+            <button class="btn btn-sm btn-danger"  onclick="clearHistory()">✕ Clear</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table id="txTable">
+            <thead>
+              <tr>
+                <th>Ref</th>
+                <th>INR Amount</th>
+                <th>ETH Sent</th>
+                <th>To</th>
+                <th>Tx Hash</th>
+                <th>Time</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="txTableBody"></tbody>
+          </table>
+        </div>
+        <div id="txEmpty" class="empty" style="display:none;">
+          <div class="empty-icon">⛓</div>
+          <h3>No Transactions Yet</h3>
+          <p>Head to the Pay tab to send your first INR payment.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS VIEW -->
+    <div class="view" id="view-settings">
+      <div class="page-title">SET<span style="color:var(--cyan)">TINGS</span></div>
+      <div class="page-sub">Configure network, API keys, and payment defaults.</div>
+      <div class="card">
+        <div class="section-title">Default Payment Config</div>
+        <div class="field">
+          <label>Default Merchant Address</label>
+          <input type="text" id="s_merchantAddress" placeholder="0x..." />
+          <div class="hint">Pre-fills the address in the payment form.</div>
+        </div>
+        <div class="field">
+          <label>Default Network</label>
+          <select id="s_network">
+            <option value="1">Ethereum Mainnet</option>
+            <option value="11155111">Sepolia Testnet</option>
+            <option value="5">Goerli Testnet</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Minimum Payment (₹ INR)</label>
+          <div class="input-wrap has-prefix">
+            <span class="input-prefix">₹</span>
+            <input type="number" id="s_minInr" placeholder="100" min="1" />
+          </div>
+          <div class="hint">Reject payments below this INR value.</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title">Etherscan API (On-chain Verification)</div>
+        <div class="field">
+          <label>Etherscan API Key</label>
+          <input type="text" id="s_etherscanKey" placeholder="Your Etherscan API key" />
+          <div class="hint">Free key at <a href="https://etherscan.io/apis" target="_blank" style="color:var(--cyan)">etherscan.io/apis</a></div>
+        </div>
+        <div class="field">
+          <label>Etherscan API Base URL</label>
+          <input type="text" id="s_etherscanUrl" placeholder="https://api-sepolia.etherscan.io/api" />
+        </div>
+        <div class="field">
+          <label>Poll Interval (seconds)</label>
+          <input type="number" id="s_pollInterval" value="5" min="3" max="60" />
+        </div>
+      </div>
+      <div style="margin-top:20px;display:flex;gap:10px;">
+        <button class="btn btn-primary" onclick="saveSettings()">💾 Save Settings</button>
+        <button class="btn btn-outline" onclick="resetSettings()">Reset Defaults</button>
+      </div>
+      <div id="settingsAlert" class="alert" style="margin-top:14px;"></div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+/* ══════════════════════════════════════════════════════════
+   MerchantPay — INR Payments via MetaMask
+   Final Year Project — Computer Science / Software Engineering
+
+   Flow:
+     1.  User enters ₹ INR amount
+     2.  App fetches live ETH/INR rate (CoinGecko → Binance fallback)
+     3.  Converts INR → ETH for the MetaMask transaction
+     4.  Sends ETH on-chain; UI and records display INR values
+   ══════════════════════════════════════════════════════════ */
+
+// ── STATE ─────────────────────────────────────────────────
+let provider       = null;
+let signer         = null;
+let currentAccount = null;
+let currentTxHash  = null;
+let pollInterval   = null;
+let ethToInrRate   = null;   // 1 ETH = X INR (live)
+let rateUpdatedAt  = null;
+const GAS_ETH_APPROX = 0.000021; // ~21,000 gas units × base fee
+
+const defaultSettings = {
+  merchantAddress: '',
+  network:         '11155111',
+  etherscanKey:    '',
+  etherscanUrl:    'https://api-sepolia.etherscan.io/api',
+  pollInterval:    5,
+  minInr:          100
+};
+
+// ── EXCHANGE RATE ──────────────────────────────────────────
+async function fetchEthInrRate() {
+  // Primary: CoinGecko
+  try {
+    const r = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=ethereum&vs_currencies=inr');
+    const d = await r.json();
+    if (d?.ethereum?.inr) {
+      ethToInrRate  = d.ethereum.inr;
+      rateUpdatedAt = new Date();
+      updateRateTicker();
+      onAmountChange();
+      return;
+    }
+  } catch (e) { console.warn('CoinGecko failed:', e.message); }
+
+  // Fallback: Binance ETHUSDT × approximate USD/INR (≈83.5)
+  try {
+    const r = await fetch('https://api.binance.com/api/v3/ticker/price?symbol=ETHUSDT');
+    const d = await r.json();
+    if (d?.price) {
+      ethToInrRate  = parseFloat(d.price) * 83.5;
+      rateUpdatedAt = new Date();
+      updateRateTicker();
+      onAmountChange();
+      return;
+    }
+  } catch (e) { console.warn('Binance fallback failed:', e.message); }
+
+  updateRateTicker(true);
+}
+
+function updateRateTicker(error = false) {
+  const el  = document.getElementById('liveRateDisplay');
+  const age = document.getElementById('rateAge');
+  if (error || !ethToInrRate) {
+    el.textContent = 'Rate unavailable'; el.style.color = 'var(--red)'; age.textContent = ''; return;
+  }
+  el.textContent = `1 ETH = ₹${formatInr(ethToInrRate)}`;
+  el.style.color = 'var(--inr)';
+  age.textContent = `(updated ${timeAgo(rateUpdatedAt)})`;
+}
+
+// Refresh rate every 60 s; update "X ago" label every 15 s
+setInterval(fetchEthInrRate, 60_000);
+setInterval(() => { if (rateUpdatedAt) document.getElementById('rateAge').textContent = `(updated ${timeAgo(rateUpdatedAt)})`; }, 15_000);
+
+// ── INR ↔ ETH ─────────────────────────────────────────────
+function inrToEth(inr) {
+  if (!ethToInrRate || !inr) return null;
+  return parseFloat(inr) / ethToInrRate;
+}
+
+function onAmountChange() {
+  const inr    = parseFloat(document.getElementById('inrAmount').value);
+  const eth    = inrToEth(inr);
+  const gasInr = ethToInrRate ? GAS_ETH_APPROX * ethToInrRate : null;
+
+  document.getElementById('convInr').textContent  = inr > 0 ? `₹ ${formatInr(inr)}` : '₹ —';
+  document.getElementById('convEth').textContent  = eth ? `${eth.toFixed(8)} ETH` : '— ETH';
+  document.getElementById('convGas').textContent  = gasInr ? `~₹ ${formatInr(gasInr)} (network fee, paid separately)` : '~₹ —';
+  document.getElementById('convRate').textContent = ethToInrRate ? `Rate: 1 ETH = ₹${formatInr(ethToInrRate)}` : 'Rate: loading...';
+  updateQR(); // refresh QR whenever amount changes
+}
+
+// ── SETTINGS ──────────────────────────────────────────────
+function getSettings() {
+  try { return { ...defaultSettings, ...JSON.parse(localStorage.getItem('merchantpay_settings') || '{}') }; }
+  catch { return { ...defaultSettings }; }
+}
+
+function saveSettings() {
+  const s = {
+    merchantAddress: document.getElementById('s_merchantAddress').value.trim(),
+    network:         document.getElementById('s_network').value,
+    etherscanKey:    document.getElementById('s_etherscanKey').value.trim(),
+    etherscanUrl:    document.getElementById('s_etherscanUrl').value.trim(),
+    pollInterval:    parseInt(document.getElementById('s_pollInterval').value) || 5,
+    minInr:          parseInt(document.getElementById('s_minInr').value) || 100
+  };
+  localStorage.setItem('merchantpay_settings', JSON.stringify(s));
+  showAlert('settingsAlert', 'success', '✓ Settings saved successfully.');
+}
+
+function resetSettings() {
+  localStorage.removeItem('merchantpay_settings');
+  loadSettingsUI();
+  showAlert('settingsAlert', 'info', 'Settings reset to defaults.');
+}
+
+function loadSettingsUI() {
+  const s = getSettings();
+  document.getElementById('s_merchantAddress').value = s.merchantAddress || '';
+  document.getElementById('s_network').value         = s.network || '11155111';
+  document.getElementById('s_etherscanKey').value    = s.etherscanKey || '';
+  document.getElementById('s_etherscanUrl').value    = s.etherscanUrl || defaultSettings.etherscanUrl;
+  document.getElementById('s_pollInterval').value    = s.pollInterval || 5;
+  document.getElementById('s_minInr').value          = s.minInr || 100;
+  if (s.merchantAddress) document.getElementById('merchantAddress').value = s.merchantAddress;
+  if (s.network)         document.getElementById('networkSelect').value   = s.network;
+}
+
+// ── TRANSACTIONS ──────────────────────────────────────────
+function getTxHistory() {
+  try { return JSON.parse(localStorage.getItem('merchantpay_txhistory')) || []; }
+  catch { return []; }
+}
+
+function saveTx(tx) {
+  const list = getTxHistory();
+  list.unshift(tx);
+  localStorage.setItem('merchantpay_txhistory', JSON.stringify(list.slice(0, 200)));
+}
+
+function updateTx(txHash, updates) {
+  const list = getTxHistory();
+  const idx  = list.findIndex(t => t.txHash === txHash);
+  if (idx !== -1) { Object.assign(list[idx], updates); localStorage.setItem('merchantpay_txhistory', JSON.stringify(list)); }
+}
+
+function clearHistory() {
+  if (confirm('Clear all transaction history?')) { localStorage.removeItem('merchantpay_txhistory'); renderHistory(); }
+}
+
+// ── WALLET ────────────────────────────────────────────────
+async function initWallet() {
+  if (typeof window.ethereum === 'undefined') {
+    document.getElementById('metaMaskWarning').classList.add('show');
+    document.getElementById('connectBtn').disabled = true;
+  }
+}
+
+async function connectWallet() {
+  if (typeof window.ethereum === 'undefined') {
+    showAlert('payAlert', 'error', 'MetaMask is not installed. Visit metamask.io to install it.'); return;
+  }
+  try {
+    provider = new ethers.providers.Web3Provider(window.ethereum);
+    const accounts = await provider.send('eth_requestAccounts', []);
+    signer = provider.getSigner();
+    currentAccount = accounts[0];
+    updateWalletBadge(currentAccount);
+    document.getElementById('payBtn').disabled = false;
+    showAlert('payAlert', 'success', `✓ Wallet connected: ${truncate(currentAccount)}`);
+  } catch (e) {
+    showAlert('payAlert', 'error', 'Connection rejected. Please approve in MetaMask.');
+  }
+}
+
+function updateWalletBadge(address) {
+  document.getElementById('walletBadge').className = 'wallet-badge connected';
+  document.getElementById('walletLabel').textContent = truncate(address);
+}
+
+// ── PAYMENT FLOW ──────────────────────────────────────────
+async function initiatePayment() {
+  const merchant = document.getElementById('merchantAddress').value.trim();
+  const inrAmt   = parseFloat(document.getElementById('inrAmount').value);
+  const ref      = document.getElementById('orderRef').value.trim() || `ORD-${Date.now()}`;
+  const s        = getSettings();
+
+  clearAlert('payAlert');
+
+  if (!ethers.utils.isAddress(merchant)) {
+    showAlert('payAlert', 'error', 'Invalid Ethereum address. Please check and try again.'); return;
+  }
+  if (!inrAmt || inrAmt <= 0) {
+    showAlert('payAlert', 'error', 'Please enter a valid INR amount greater than ₹0.'); return;
+  }
+  if (inrAmt < (s.minInr || 1)) {
+    showAlert('payAlert', 'warn', `Minimum payment is ₹${s.minInr}. Please enter a higher amount.`); return;
+  }
+  if (!ethToInrRate) {
+    showAlert('payAlert', 'error', 'Exchange rate not loaded yet. Please wait a moment and try again.'); return;
+  }
+  if (!signer) {
+    showAlert('payAlert', 'warn', 'Please connect your MetaMask wallet first.'); return;
+  }
+
+  const ethAmt = inrToEth(inrAmt);
+
+  try {
+    showView('processing', false);
+    setStep(1, 'active');
+    setProcessingState('WAITING FOR SIGNATURE', 'Confirm the transaction in MetaMask...');
+
+    document.getElementById('procInr').textContent = `₹ ${formatInr(inrAmt)}`;
+    document.getElementById('procEth').textContent = `${ethAmt.toFixed(8)} ETH`;
+
+    const value = ethers.utils.parseEther(ethAmt.toFixed(18));
+    const tx    = await signer.sendTransaction({ to: merchant, value });
+
+    currentTxHash = tx.hash;
+    setStep(1, 'done'); setStep(2, 'active');
+
+    document.getElementById('txHashDisplay').style.display = 'block';
+    document.getElementById('txHashValue').textContent     = tx.hash;
+
+    const chainId = parseInt(document.getElementById('networkSelect').value);
+    document.getElementById('etherscanLink').href = `${getExplorerBase(chainId)}/tx/${tx.hash}`;
+
+    setProcessingState('BROADCASTING', 'Transaction sent. Waiting for network confirmation...');
+
+    saveTx({
+      txHash:     tx.hash,
+      ref,
+      inrAmount:  inrAmt,
+      ethAmount:  ethAmt.toFixed(8),
+      rateAtTime: ethToInrRate,
+      merchant,
+      chainId,
+      status:     'pending',
+      timestamp:  new Date().toISOString()
+    });
+
+    showAlert('processingAlert', 'info',
+      `Transaction submitted: ₹${formatInr(inrAmt)} → ${ethAmt.toFixed(6)} ETH  |  Hash: ${truncate(tx.hash, 18)}`);
+
+    startPolling(tx.hash, merchant, chainId, s);
+
+  } catch (e) {
+    setProcessingState('FAILED', e.message.slice(0, 120), 'error');
+    showAlert('processingAlert', 'error', e.message.slice(0, 200));
+    document.getElementById('retryBtn').style.display = 'inline-flex';
+  }
+}
+
+function startPolling(txHash, merchant, chainId, s) {
+  let attempts = 0;
+  const checkStatus = async () => {
+    if (++attempts > 120) {
+      clearInterval(pollInterval);
+      setProcessingState('TIMEOUT', 'Confirmation taking too long. Check Etherscan for status.', 'warn');
+      document.getElementById('retryBtn').style.display = 'inline-flex';
+      return;
+    }
+    try {
+      const receipt = await provider.getTransactionReceipt(txHash);
+      if (receipt) {
+        clearInterval(pollInterval);
+        receipt.status === 1 ? onTxSuccess(txHash, chainId) : onTxFailed(txHash, 'Transaction reverted on-chain.');
+        return;
+      }
+      if (s.etherscanKey) {
+        const es = await checkEtherscanApi(txHash, merchant, s);
+        if (es === true)  { clearInterval(pollInterval); onTxSuccess(txHash, chainId); }
+        else if (es === false) { clearInterval(pollInterval); onTxFailed(txHash, 'Etherscan reports transaction failed.'); }
+      }
+    } catch (e) { console.warn('Poll error:', e.message); }
+  };
+  pollInterval = setInterval(checkStatus, (s.pollInterval || 5) * 1000);
+}
+
+async function checkEtherscanApi(txHash, merchant, s) {
+  try {
+    const r1 = await fetch(`${s.etherscanUrl}?module=transaction&action=gettxreceiptstatus&txhash=${txHash}&apikey=${s.etherscanKey}`);
+    const d1 = await r1.json();
+    if (d1.status !== '1' || d1.message !== 'OK' || d1.result?.status !== '1') return null;
+    const r2 = await fetch(`${s.etherscanUrl}?module=proxy&action=eth_getTransactionByHash&txhash=${txHash}&apikey=${s.etherscanKey}`);
+    const d2 = await r2.json();
+    if (d2.error) return false;
+    return d2.result?.to?.toLowerCase() === merchant.toLowerCase() ? true : false;
+  } catch { return null; }
+}
+
+function onTxSuccess(txHash) {
+  const tx = getTxHistory().find(t => t.txHash === txHash);
+  setStep(2, 'done'); setStep(3, 'done');
+  setProcessingState(
+    'CONFIRMED',
+    tx ? `₹ ${formatInr(tx.inrAmount)} payment confirmed on Ethereum!` : 'Payment confirmed!',
+    'success'
+  );
+  updateTx(txHash, { status: 'confirmed', confirmedAt: new Date().toISOString() });
+  document.getElementById('successBtn').style.display = 'inline-flex';
+}
+
+function onTxFailed(txHash, msg) {
+  setProcessingState('FAILED', msg, 'error');
+  updateTx(txHash, { status: 'failed' });
+  showAlert('processingAlert', 'error', msg);
+  document.getElementById('retryBtn').style.display = 'inline-flex';
+}
+
+// ── HISTORY ───────────────────────────────────────────────
+function renderHistory() {
+  const txs   = getTxHistory();
+  const tbody = document.getElementById('txTableBody');
+  const empty = document.getElementById('txEmpty');
+  const table = document.getElementById('txTable');
+
+  if (!txs.length) { table.style.display = 'none'; empty.style.display = 'block'; renderStats([]); return; }
+  table.style.display = 'table'; empty.style.display = 'none';
+
+  tbody.innerHTML = txs.map(tx => {
+    const base  = getExplorerBase(tx.chainId);
+    const badge = { pending: `<span class="badge badge-pending"><span class="badge-dot"></span> Pending</span>`, confirmed: `<span class="badge badge-confirmed"><span class="badge-dot"></span> Confirmed</span>`, failed: `<span class="badge badge-failed"><span class="badge-dot"></span> Failed</span>` }[tx.status] || `<span class="badge">${tx.status}</span>`;
+    return `<tr>
+      <td>${tx.ref || '—'}</td>
+      <td><strong style="color:var(--inr)">₹ ${formatInr(tx.inrAmount || 0)}</strong></td>
+      <td class="mono">${tx.ethAmount || '—'} ETH</td>
+      <td class="mono" title="${tx.merchant}">${truncate(tx.merchant, 14)}</td>
+      <td class="mono"><a href="${base}/tx/${tx.txHash}" target="_blank">${truncate(tx.txHash, 16)}</a></td>
+      <td style="font-size:12px;color:var(--muted)">${tx.timestamp ? new Date(tx.timestamp).toLocaleString('en-IN') : '—'}</td>
+      <td>${badge}</td>
+    </tr>`;
+  }).join('');
+
+  renderStats(txs);
+}
+
+function renderStats(txs) {
+  const total     = txs.length;
+  const confirmed = txs.filter(t => t.status === 'confirmed').length;
+  const totalInr  = txs.filter(t => t.status === 'confirmed').reduce((s, t) => s + parseFloat(t.inrAmount || 0), 0);
+  document.getElementById('statsRow').innerHTML = `
+    <div class="stat-card"><div class="stat-value">${total}</div><div class="stat-label">Total Transactions</div></div>
+    <div class="stat-card"><div class="stat-value" style="color:var(--green)">${confirmed}</div><div class="stat-label">Confirmed</div></div>
+    <div class="stat-card"><div class="stat-value" style="color:var(--inr)">₹${formatInr(totalInr)}</div><div class="stat-label">INR Transferred</div></div>
+  `;
+}
+
+// ── UTILITIES ─────────────────────────────────────────────
+function showView(name, updateNav = true) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById(`view-${name}`).classList.add('active');
+  if (updateNav) {
+    document.querySelectorAll('.nav-links button').forEach(b => b.classList.remove('active'));
+    const btn = document.getElementById(`nav-${name}`);
+    if (btn) btn.classList.add('active');
+  }
+  if (name === 'history')  renderHistory();
+  if (name === 'settings') loadSettingsUI();
+  if (name === 'pay')      clearAlert('payAlert');
+}
+
+function setStep(n, state) {
+  const el = document.getElementById(`step${n}`);
+  if (!el) return;
+  el.className = 'step-circle';
+  if (state) el.classList.add(state);
+  if (state === 'done') el.textContent = '✓';
+}
+
+function setProcessingState(title, subtitle, type = 'normal') {
+  document.getElementById('processingTitle').textContent    = title;
+  document.getElementById('processingSubtitle').textContent = subtitle;
+  const spinner = document.getElementById('processingSpinner');
+  const titleEl = document.getElementById('processingTitle');
+  spinner.className = 'spinner-ring';
+  if      (type === 'success') { spinner.classList.add('success'); titleEl.style.color = 'var(--green)'; }
+  else if (type === 'error')   { spinner.classList.add('error');   titleEl.style.color = 'var(--red)'; }
+  else if (type === 'warn')    { spinner.classList.add('error');   titleEl.style.color = 'var(--amber)'; }
+  else                         { titleEl.style.color = ''; }
+}
+
+function showAlert(id, type, msg) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.className = `alert alert-${type} show`;
+  el.textContent = msg;
+}
+
+function clearAlert(id) {
+  const el = document.getElementById(id);
+  if (el) { el.className = 'alert'; el.textContent = ''; }
+}
+
+function formatInr(n) {
+  if (!n && n !== 0) return '—';
+  const num = parseFloat(n);
+  if (num >= 1) return num.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return num.toFixed(4);
+}
+
+function truncate(str, len = 10) {
+  if (!str) return '';
+  if (str.length <= len + 6) return str;
+  return str.slice(0, len) + '...' + str.slice(-6);
+}
+
+function timeAgo(date) {
+  if (!date) return '';
+  const s = Math.floor((Date.now() - date) / 1000);
+  if (s < 10)  return 'just now';
+  if (s < 60)  return `${s}s ago`;
+  if (s < 120) return '1 min ago';
+  return `${Math.floor(s / 60)} min ago`;
+}
+
+function getExplorerBase(chainId) {
+  return ({ 1: 'https://etherscan.io', 5: 'https://goerli.etherscan.io', 11155111: 'https://sepolia.etherscan.io' })[chainId] || 'https://etherscan.io';
+}
+
+
+// ── QR CODE ───────────────────────────────────────────────
+let qrInstance = null;
+
+/**
+ * Called whenever merchant address OR amount changes.
+ * Generates an EIP-681 URI:  ethereum:<address>?value=<wei>
+ * If no amount yet, just encodes the address alone.
+ */
+function updateQR() {
+  const address = document.getElementById('merchantAddress').value.trim();
+  const inrAmt  = parseFloat(document.getElementById('inrAmount').value);
+  const panel   = document.getElementById('qrPanel');
+
+  if (!address || !ethers.utils.isAddress(address)) {
+    panel.classList.remove('visible');
+    return;
+  }
+
+  // Build EIP-681 URI
+  const ethAmt = inrToEth(inrAmt);
+  let uri = `ethereum:${address}`;
+  if (ethAmt && ethAmt > 0) {
+    // EIP-681 value is in wei (integer)
+    const weiHex = ethers.BigNumber.from(ethers.utils.parseEther(ethAmt.toFixed(18))).toHexString();
+    uri += `?value=${weiHex}`;
+  }
+
+  // Update QR meta info
+  document.getElementById('qrAddressFull').textContent = address;
+  document.getElementById('qrMetaInr').textContent     = inrAmt > 0 ? `₹ ${formatInr(inrAmt)}` : '₹ —';
+  document.getElementById('qrMetaEth').textContent     = ethAmt ? `${ethAmt.toFixed(8)} ETH` : '— ETH';
+
+  const networkNames = { '1': 'Ethereum Mainnet', '11155111': 'Sepolia Testnet', '5': 'Goerli Testnet' };
+  document.getElementById('qrMetaNetwork').textContent = networkNames[document.getElementById('networkSelect').value] || '—';
+
+  // Render QR
+  const container = document.getElementById('qrCanvas');
+  container.innerHTML = ''; // clear old
+  qrInstance = new QRCode(container, {
+    text:          uri,
+    width:         160,
+    height:        160,
+    colorDark:     '#000000',
+    colorLight:    '#ffffff',
+    correctLevel:  QRCode.CorrectLevel.M
+  });
+
+  panel.classList.add('visible');
+}
+
+function copyAddress() {
+  const addr = document.getElementById('merchantAddress').value.trim();
+  if (!addr) return;
+  navigator.clipboard.writeText(addr).then(() => {
+    const label = document.getElementById('copiedLabel');
+    label.classList.add('show');
+    setTimeout(() => label.classList.remove('show'), 2000);
+  });
+}
+
+function downloadQR() {
+  // QRCode.js renders both a canvas and an img; grab whichever is present
+  const container = document.getElementById('qrCanvas');
+  const canvas    = container.querySelector('canvas');
+  const img       = container.querySelector('img');
+
+  const address = document.getElementById('merchantAddress').value.trim().slice(0, 10);
+
+  if (canvas) {
+    const link    = document.createElement('a');
+    link.download = `merchantpay-qr-${address}.png`;
+    link.href     = canvas.toDataURL('image/png');
+    link.click();
+  } else if (img) {
+    const link    = document.createElement('a');
+    link.download = `merchantpay-qr-${address}.png`;
+    link.href     = img.src;
+    link.click();
+  }
+}
+
+// ── INIT ──────────────────────────────────────────────────
+initWallet();
+loadSettingsUI();
+fetchEthInrRate();
+
+if (window.ethereum) {
+  window.ethereum.on('accountsChanged', accs => {
+    if (accs.length) { currentAccount = accs[0]; updateWalletBadge(accs[0]); }
+    else {
+      currentAccount = null;
+      document.getElementById('walletBadge').className = 'wallet-badge';
+      document.getElementById('walletLabel').textContent = 'Not Connected';
+      document.getElementById('payBtn').disabled = true;
+    }
+  });
+  window.ethereum.on('chainChanged', () => window.location.reload());
+}
+</script>
+</body>
+</html>
